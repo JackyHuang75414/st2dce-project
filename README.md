@@ -5,9 +5,9 @@
 | #  | Requirement                                                                                         | Pts | State               |
 | -- | --------------------------------------------------------------------------------------------------- | --- | ------------------- |
 | R1 | Git and collaboration (branching, reviewed PRs, no secrets)                                         | 2   | Yuhao just finished |
-| R2 | CI/CD (build, tests, lint, security scan, immutable tag, automated deploy)                          | 4   | doing               |
+| R2 | CI/CD (build, tests, lint, security scan, immutable tag, automated deploy)                          | 4   | Yuhao finished 10/12|
 | R3 | Containerization (multi-stage or minimal base, non-root, pinned, .dockerignore)                     | 1   | Yuhao finished 10/12|
-| R4 | Kubernetes (Deployment, Service, ConfigMap, Secret, probes, resources, 2+ replicas, rolling update) | 3   | <br />              |
+| R4 | Kubernetes (Deployment, Service, ConfigMap, Secret, probes, resources, 2+ replicas, rolling update) | 3   | Yuhao finished 10/12|
 | R5 | IaC (Terraform in `infra/`, variables/outputs/state, plan in pipeline, ephemeral env)               | 3   | <br />              |
 | R6 | Observability (metrics, dashboard, 2 alerts, SLO, centralized logs)                                 | 3   | <br />              |
 | R7 | Incident and postmortem (fault injection, timeline, 5 Whys, runbook, actions)                       | 3   | <br />              |
