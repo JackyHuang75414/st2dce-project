@@ -1,0 +1,136 @@
+name: Terraform preview
+
+on:
+  push:
+    branches:
+      - main
+      - feature/terraform-observability
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  terraform-preview:
+    name: Ephemeral Kubernetes environment
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    env:
+      TF_VAR_cluster_name: st2dce-${{ github.run_id }}-${{ github.run_attempt }}
+      TF_VAR_namespace: dev
+      TF_IN_AUTOMATION: "true"
+      KUBECONFIG: ${{ github.workspace }}/infra/kubeconfig
+      IMAGE: st2dce-app:${{ github.sha }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.2
+          terraform_wrapper: false
+
+      - name: Install kind
+        run: |
+          curl -fsSL https://kind.sigs.k8s.io/dl/v0.27.0/kind-linux-amd64 -o kind
+          chmod +x kind
+          sudo mv kind /usr/local/bin/kind
+          kind version
+          kubectl version --client
+          docker version
+
+      - name: Terraform init
+        id: init
+        run: terraform -chdir=infra init -input=false
+
+      - name: Terraform format check
+        run: terraform -chdir=infra fmt -check
+
+      - name: Terraform validate
+        run: terraform -chdir=infra validate
+
+      - name: Terraform plan
+        run: terraform -chdir=infra plan -input=false -out=preview.tfplan
+
+      - name: Terraform apply
+        run: terraform -chdir=infra apply -input=false preview.tfplan
+
+      - name: Verify infrastructure
+        run: |
+          terraform -chdir=infra output
+          terraform -chdir=infra state list
+          kubectl get nodes
+          kubectl get namespaces
+
+      - name: Build Docker image
+        run: |
+          docker build -t "$IMAGE" .
+
+      - name: Load image into kind
+        run: |
+          kind load docker-image "$IMAGE" --name "$TF_VAR_cluster_name"
+
+      - name: Deploy application
+        run: |
+          set -eo pipefail
+
+          kubectl kustomize k8s/overlays/dev > "$RUNNER_TEMP/dev.yaml"
+
+          grep -Fq 'ghcr.io/jackyhuang75414/st2dce-project:0.1.0' "$RUNNER_TEMP/dev.yaml"
+
+          sed -i "s|ghcr.io/jackyhuang75414/st2dce-project:0.1.0|${IMAGE}|g" "$RUNNER_TEMP/dev.yaml"
+
+          kubectl apply -f "$RUNNER_TEMP/dev.yaml"
+
+          kubectl rollout status deployment/postgres -n dev --timeout=180s
+          kubectl rollout status deployment/app -n dev --timeout=180s
+
+          kubectl get pods,svc,pvc -n dev
+
+      - name: Smoke test
+        run: |
+          kubectl port-forward -n dev svc/app 8080:80 &
+          PID=$!
+          trap 'kill "$PID" 2>/dev/null || true' EXIT
+
+          for i in $(seq 1 20); do
+            if curl -fsS http://localhost:8080/ready; then
+              echo "Application is ready"
+              exit 0
+            fi
+            sleep 2
+          done
+
+          echo "Smoke test failed"
+          exit 1
+
+      - name: Diagnostics on failure
+        if: failure()
+        run: |
+          if [ -f "$KUBECONFIG" ]; then
+            kubectl get pods -n dev -o wide || true
+            kubectl get events -n dev || true
+            kubectl logs -n dev deployment/app --tail=50 || true
+            kubectl logs -n dev deployment/postgres --tail=50 || true
+          fi
+
+      - name: Terraform destroy
+        if: always() && steps.init.outcome == 'success'
+        run: |
+          terraform -chdir=infra destroy -auto-approve -input=false
+
+      - name: Verify environment destruction
+        if: always() && steps.init.outcome == 'success'
+        run: |
+          clusters=$(kind get clusters)
+          if echo "$clusters" | grep -Fxq "$TF_VAR_cluster_name"; then
+            echo "Cluster still exists"
+            exit 1
+          fi
+          echo "Ephemeral environment removed"
