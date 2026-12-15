@@ -13,6 +13,10 @@
 | R7 | Incident and postmortem (fault injection, timeline, 5 Whys, runbook, actions)                       | 3   | [Exercise documented](docs/incident-timeline.md) |
 | R8 | Documentation (README rebuilds the project from scratch)                                            | 1   | [Guide documented](#rebuild-from-scratch); clean-clone check pending |
 
+## Demo video
+
+[Watch the project demo video (5–8 minutes)](https://drive.google.com/file/d/1v5N8sTCK5iQINfi5dWphwpzVDnQDG3Xa/view?usp=sharing) — covers the CI/CD pipeline run, Kubernetes deployment, Grafana dashboard, alert firing and Loki log query.
+
 ## Project overview
 
 This project is a small Express REST API backed by PostgreSQL. It exposes
@@ -80,7 +84,35 @@ state, plan files, kubeconfig files, generated credentials, or local secrets.
 | @Djalli94                                        | Infrastructure and observability        |
 | _@_[yinghui-ren](https://github.com/yinghui-ren) | Application, incident and documentation |
 
-Individual contribution statements are submitted separately.
+## Individual Contribution Statements
+
+### Yuhao Huang — R1–R4 (@JackyHuang75414)
+
+I was responsible for version control and collaboration, CI/CD, containerization and the Kubernetes deployment. I set up the main branch protection rules and the pull-request workflow with required review, added the .gitignore, and built the GitHub Actions pipeline that installs, lints and tests the application, scans dependencies, the repository and the image with Trivy, detects leaked secrets with gitleaks, publishes the image to GHCR tagged with the commit SHA, and deploys it to a kind cluster with a /ready smoke test. I wrote the multi-stage, non-root Dockerfile and the Kustomize base and overlays for the API and PostgreSQL, including readiness and liveness probes, resource requests and limits, and the rolling-update strategy. I also implemented the PostgreSQL connection and the /ready and /items endpoints with their tests.
+
+### Djallil — R5–R6 (@Djalli94)
+
+I was responsible for infrastructure as code and observability. I wrote the Terraform configuration that creates and destroys the disposable kind cluster and the namespace, with variables, validation and outputs, and the Terraform workflow that runs fmt, validate, plan and apply, deploys the application, checks /ready and always destroys the environment. I configured Prometheus metric collection with a ServiceMonitor and two alert rules, HighErrorRate and HighLatency, built the Grafana dashboard for the API's golden signals, and set up centralized logging with Alloy and Loki, including documented queries for errors and slow requests.
+
+### Yinghui Ren — R7–R8 (@yinghui-ren)
+
+I was responsible for the incident exercise and documentation. I ran a controlled fault-injection exercise on the disposable cluster using the /error and /slow endpoints, confirmed that HighErrorRate and HighLatency reached the Firing state, correlated the metrics with logs in Grafana and Loki, and verified recovery through /ready and /items. I wrote the incident timeline, the blameless postmortem and the runbook, and completed the README with the project overview and rebuild-from-scratch instructions.
+
+## GenAI Usage Declaration
+
+The project was designed, implemented and documented by the team. Generative AI coding assistants were used as a debugging and verification aid during development: they helped identify and fix bugs, run and check tests and builds, and review configuration and documentation.
+
+Concrete uses:
+
+- Diagnosing and fixing CI and configuration errors, for example the git history required by the secret scanner, the lowercase GHCR image name, and the Trivy finding in the runtime image.
+- Running and verifying checks such as npm lint, npm test, docker build, kubectl kustomize, deployment rollouts and the /ready smoke test, and interpreting the results.
+- Reviewing configuration files and documentation for consistency with the project requirements.
+
+All suggested changes were reviewed by the team before being committed and were verified with the test suite (npm test, 5 tests), ESLint, the Docker image build and container check, Kubernetes deployment and rollout checks, and the /ready and /items endpoints against PostgreSQL. The CI pipeline (build, lint, tests, security scans, image build and deployment jobs) validated every change. Monitoring and incident results were obtained from real Prometheus, Grafana and Loki runs recorded in the repository.
+
+No credentials, tokens, kubeconfigs or state files were committed to the repository. The team remains responsible for all submitted content.
+
+The team also used the course material and the official documentation of Kubernetes, Kustomize, Terraform, Prometheus, Grafana, Loki and Alloy as technical references.
 
 R7 materials: [incident timeline](docs/incident-timeline.md), [postmortem](docs/postmortem.md), and [runbook](docs/runbook.md).
 
