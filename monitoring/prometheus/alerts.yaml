@@ -1,0 +1,45 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+
+metadata:
+  name: st2dce-api
+  namespace: monitoring
+  labels:
+    release: monitoring
+
+spec:
+  groups:
+    - name: st2dce.api
+      interval: 15s
+
+      rules:
+        - alert: HighErrorRate
+          expr: |
+            (
+              sum(rate(http_requests_total{namespace="dev",service="app",route!~"/health|/ready",status=~"5.."}[5m]))
+              or vector(0)
+            ) / sum(rate(http_requests_total{namespace="dev",service="app",route!~"/health|/ready"}[5m])) > 0.05
+
+          for: 2m
+
+          labels:
+            severity: critical
+            namespace: dev
+
+          annotations:
+            summary: "API dev - HTTP 5xx above 5% for 2 minutes"
+
+        - alert: HighLatency
+          expr: |
+            histogram_quantile(0.95,
+              sum by (le) (rate(http_request_duration_seconds_bucket{namespace="dev",service="app",route!~"/health|/ready"}[5m]))
+            ) > 1
+
+          for: 2m
+
+          labels:
+            severity: warning
+            namespace: dev
+
+          annotations:
+            summary: "API dev - P95 above 1 second for 2 minutes"
