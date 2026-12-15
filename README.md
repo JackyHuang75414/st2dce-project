@@ -10,8 +10,67 @@
 | R4 | Kubernetes (Deployment, Service, ConfigMap, Secret, probes, resources, 2+ replicas, rolling update) | 3   | Yuhao finished in 13/12 |
 | R5 | [Infrastructure as Code](#r5-preview-environment) | 3 | Local and CI verified |
 | R6 | [Observability](#r6-observability) | 3 | Metrics, dashboard, both alerts and centralized logs verified |
-| R7 | Incident and postmortem (fault injection, timeline, 5 Whys, runbook, actions)                       | 3   |                         |
-| R8 | Documentation (README rebuilds the project from scratch)                                            | 1   |                         |
+| R7 | Incident and postmortem (fault injection, timeline, 5 Whys, runbook, actions)                       | 3   | [Exercise documented](docs/incident-timeline.md) |
+| R8 | Documentation (README rebuilds the project from scratch)                                            | 1   | [Guide documented](#rebuild-from-scratch); clean-clone check pending |
+
+## Project overview
+
+This project is a small Express REST API backed by PostgreSQL. It exposes
+`/health`, `/ready`, `/items`, and `/metrics`; the API runs as a non-root
+container on Kubernetes. Prometheus collects metrics, Grafana displays metrics
+and logs, and Alloy forwards structured application logs to Loki. The purpose
+is to demonstrate the path from source code through CI/CD and deployment to
+monitoring and incident response.
+
+```mermaid
+flowchart LR
+    U[Client] --> S[API Service]
+    S --> A[API Deployment: 2 pods]
+    A -->|SQL| P[PostgreSQL Service]
+    P --> D[PostgreSQL pod + PVC]
+    A -->|/metrics| M[Prometheus]
+    M --> G[Grafana dashboard + alerts]
+    A -->|JSON stdout logs| L[Alloy]
+    L --> K[Loki]
+    K --> G
+```
+
+## Rebuild from scratch
+
+Use the **PowerShell** commands below from a fresh checkout. The Terraform
+workflow creates a disposable local `kind` cluster; the Kubernetes guide is an
+alternative for deploying to an existing cluster. Do not use the same cluster
+for both paths.
+
+### Prerequisites
+
+- Git
+- Docker with Linux containers enabled
+- kind 0.27.0
+- kubectl with Kustomize support
+- Terraform 1.17.2 (the version used by CI)
+- Helm 3 (needed for the observability stack)
+
+Clone the repository and enter its root:
+
+```powershell
+git clone https://github.com/JackyHuang75414/st2dce-project.git
+Set-Location st2dce-project
+```
+
+Then follow these sections in order:
+
+1. [Provision the disposable cluster and namespace](#r5-preview-environment).
+2. In the same section, build the image, load it into kind, render the dev
+   overlay with the local image tag, and wait for both deployments.
+3. Use the [R6 observability instructions](#r6-observability) to install
+   Prometheus/Grafana and Loki/Alloy, then verify metrics and logs.
+4. To remove the environment, follow the **Destroy** commands in R5. Terraform
+   deletes the namespace and cluster; this also removes the demo database and
+   monitoring data.
+
+The commands and expected checks are detailed below. Never commit Terraform
+state, plan files, kubeconfig files, generated credentials, or local secrets.
 
 ## Team
 
@@ -22,6 +81,8 @@
 | _@_[yinghui-ren](https://github.com/yinghui-ren) | Application, incident and documentation |
 
 Individual contribution statements are submitted separately.
+
+R7 materials: [incident timeline](docs/incident-timeline.md), [postmortem](docs/postmortem.md), and [runbook](docs/runbook.md).
 
 ## R5 Preview environment
 
