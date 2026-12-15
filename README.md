@@ -8,8 +8,8 @@
 | R2 | CI/CD (build, tests, lint, security scan, immutable tag, automated deploy)                          | 4   | Yuhao finished in 10/12 |
 | R3 | Containerization (multi-stage or minimal base, non-root, pinned, .dockerignore)                     | 1   | Yuhao finished in 12/12 |
 | R4 | Kubernetes (Deployment, Service, ConfigMap, Secret, probes, resources, 2+ replicas, rolling update) | 3   | Yuhao finished in 13/12 |
-| R5 | [Infrastructure as Code](#r5-preview-environment) | 3 | Local deployment verified, CI pending |
-| R6 | [Observability](#r6-observability) | 3 | API instrumented |
+| R5 | [Infrastructure as Code](#r5-preview-environment) | 3 | Local and CI verified |
+| R6 | [Observability](#r6-observability) | 3 | Metrics, dashboard, both alerts and centralized logs verified |
 | R7 | Incident and postmortem (fault injection, timeline, 5 Whys, runbook, actions)                       | 3   |                         |
 | R8 | Documentation (README rebuilds the project from scratch)                                            | 1   |                         |
 
@@ -82,6 +82,12 @@ and a bound 1 GiB volume. The API readiness check succeeded through port 8080.
 
 ### CI preview acceptance checks
 
+[Terraform preview #1](https://github.com/JackyHuang75414/st2dce-project/actions/runs/49417799987/job/152109879021)
+passed on commit `11e8941` in 1 min 31 s. The API returned `{"status":"ready"}`.
+Terraform destroyed both resources and the final check confirmed the cluster was gone.
+The [workflow](.github/workflows/terraform.yml) runs on pushes to `main` and
+`feature/terraform-observability`, pull requests to `main` and manual dispatch.
+
 In GitHub Actions, open **Terraform preview** for the feature branch.
 Check that validation passes, the plan adds two resources and the saved
 plan is applied. The runner must use its own cluster named
@@ -89,7 +95,8 @@ plan is applied. The runner must use its own cluster named
 Verify both rollouts, a successful `/ready` response and the destruction
 of both resources in the same job. The local cluster stays available for R6.
 
-After testing, destroy only the disposable cluster. Its database is disposable too.
+Keep the local cluster running through R6. Only after the demo, stop the port
+forwards and destroy the disposable cluster. This also removes the database and logs.
 
 ```powershell
 terraform -chdir=infra destroy
@@ -102,6 +109,24 @@ with `destroy -auto-approve` on the same runner. Never commit state, plans
 or kubeconfig. See [state ownership](ANSWERS.md#r5-infrastructure-as-code).
 
 ## R6 Observability
+
+Install Helm in addition to the R5 prerequisites. Use the same preview for
+all steps. In each new PowerShell terminal at the repository root, run
+`$env:KUBECONFIG = (Resolve-Path infra/kubeconfig -ErrorAction Stop).Path`.
+Keep each port forward running in a separate terminal. Install logging before
+generating demo traffic so the logs cover the entire test.
+
+```mermaid
+flowchart TD
+    S[API Service] --> A[Two API pods]
+    A --> DB[PostgreSQL]
+    P[Prometheus] -->|Scrape /metrics| A
+    P -->|Alerts| M[Alertmanager]
+    A -->|JSON logs| C[Alloy]
+    C --> L[Loki]
+    G[Grafana] -->|PromQL| P
+    G -->|LogQL| L
+```
 
 The API already exports Prometheus metrics and writes JSON request logs.
 With the API running in dev, open a separate terminal for port forwarding
@@ -121,15 +146,94 @@ Invoke-RestMethod http://localhost:8080/items
 kubectl -n dev logs -l app=app --tail=10
 ```
 
-The monitoring stack is planned. Use Helm to install kube-prometheus-stack
-as release `monitoring` in namespace `monitoring`. Configure a ServiceMonitor
-with label `release: monitoring`, namespace selector `dev`, service selector
-`app: app`, port `http` and path `/metrics`. Verify two healthy API targets.
-Provision the dashboard and alert rules described in [ANSWERS.md](ANSWERS.md#r6-observability).
+### Install monitoring
 
-Configure Grafana Alloy to collect API stdout from both pods and forward
-it to Loki with stream labels `namespace`, `app` and `pod`. Add Loki as a
-Grafana data source. In Explore, select Loki and try these LogQL queries.
+Use the chart version tested locally. Run from the repository root in PowerShell.
+
+```powershell
+$env:KUBECONFIG = (Resolve-Path infra/kubeconfig -ErrorAction Stop).Path
+helm repo add prometheus-community https://prometheus-community.github.io/helm-charts --force-update
+helm repo update prometheus-community
+helm upgrade --install monitoring prometheus-community/kube-prometheus-stack --version 96.2.1 -n monitoring --create-namespace --wait --timeout 10m
+kubectl apply -f monitoring/prometheus/service-monitor.yaml
+kubectl -n monitoring get pods
+kubectl -n monitoring port-forward svc/monitoring-kube-prometheus-prometheus 9090:9090
+```
+
+In [Prometheus](http://localhost:9090/query), run
+`up{namespace="dev",service="app"}`. Expect one series per API pod, both
+equal to 1. This checks metric collection. Use `/ready` to check database access.
+
+### Grafana dashboard
+
+Load the versioned dashboard from another terminal.
+
+```powershell
+$env:KUBECONFIG = (Resolve-Path infra/kubeconfig -ErrorAction Stop).Path
+kubectl -n monitoring create configmap st2dce-api-dashboard --from-file=monitoring/grafana/dashboard.json --dry-run=client -o yaml |
+  kubectl label --local -f - grafana_dashboard=1 -o yaml |
+  kubectl apply -f -
+kubectl -n monitoring port-forward svc/monitoring-grafana 3000:80
+```
+
+Open [ST2DCE - API Overview](http://localhost:3000/d/st2dce-api).
+Use the admin credentials from the `monitoring-grafana` Secret locally.
+To retrieve the password in a private terminal, run the following command.
+Keep its output out of recordings and commits.
+
+```powershell
+$encoded = kubectl -n monitoring get secret monitoring-grafana -o jsonpath="{.data.admin-password}"
+[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($encoded))
+```
+
+Generate requests to `/items` for at least two scrape intervals to populate
+the rate and latency panels. See [metric definitions](ANSWERS.md#r6-observability).
+
+### Alert test procedure
+
+Run `kubectl apply -f monitoring/prometheus/alerts.yaml` on the preview cluster.
+Both rules reached Firing during the local test. To verify the last hour
+in Prometheus, run the following query and expect two series with value 1.
+
+```promql
+max_over_time(ALERTS{namespace="dev",alertname=~"HighLatency|HighErrorRate",alertstate="firing"}[1h])
+```
+
+Check [Prometheus Alerts](http://localhost:9090/alerts) for `HighErrorRate`
+and `HighLatency`. Keep the API port forward on 8080 open.
+
+```powershell
+$until = (Get-Date).AddMinutes(4)
+while ((Get-Date) -lt $until) {
+    curl.exe -sS -o NUL -w "error HTTP %{http_code}\n" http://localhost:8080/error
+    curl.exe -sS -o NUL -w "slow %{time_total}s\n" http://localhost:8080/slow
+}
+```
+
+Both rules use a five-minute window. Each condition must remain true for
+two minutes to move from Pending to Firing. Capture the firing state for
+the demo. Stop synthetic errors and send normal traffic to `/items` until
+the window clears and the rules return to Inactive.
+
+### Centralized logs
+
+The preview uses a single pod with Alloy and Loki. Alloy reads logs for
+`app=app` in dev through the Kubernetes API. Grafana discovers Loki through
+the datasource ConfigMap. Storage is temporary and logs are lost if the
+logging pod is deleted. This setup is intended for local demos.
+
+Apply the [logging manifest](monitoring/logging/stack.yaml) from the repository root with the preview kubeconfig.
+
+```powershell
+kubectl apply -f monitoring/logging/stack.yaml
+kubectl -n monitoring rollout status deployment/st2dce-logs --timeout=240s
+kubectl -n monitoring logs deployment/st2dce-logs -c alloy --tail=20
+```
+
+In [Grafana Explore](http://localhost:3000/explore), open the data source menu next to Outline, select Loki, switch to Code and choose the last 15 minutes. Start with
+`{namespace="dev", app="app"}` and check for both pod labels. The readiness
+probes generate logs even without manual requests. Repeat the synthetic
+test after installation to find errors and slow requests with these queries.
 
 ```logql
 {namespace="dev", app="app"} | json | status >= 500 | __error__=""
@@ -139,6 +243,7 @@ Grafana data source. In Explore, select Loki and try these LogQL queries.
 {namespace="dev", app="app"} | json | duration_ms > 1000 | __error__=""
 ```
 
-For the demo, send repeated requests to `/error` and `/slow` in the preview
-for several minutes. Show the traffic, a firing alert and matching log entries.
-Stop the test traffic and verify recovery with successful requests.
+For the demo, run the [alert test](#alert-test-procedure) after Loki is ready.
+Show the traffic, a firing alert and matching log entries. Select the last hour
+if the test ended more than 15 minutes ago. After stopping the simulation,
+verify that both rules return to Inactive and that `/ready` succeeds.

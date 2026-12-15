@@ -87,8 +87,13 @@ request to `/ready` through the API Service confirmed that the application
 could reach PostgreSQL. The port forward targets one pod, so we used the
 deployment rollout status to verify both replicas.
 
-The local backend stores state in `infra/`. In the planned CI workflow,
-each hosted runner will own one state file
+**CI verification.** [Run #1](https://github.com/JackyHuang75414/st2dce-project/actions/runs/49417799987/job/152109879021)
+validated the configuration, applied the saved plan and deployed the commit-tagged
+image. After the readiness check passed, Terraform destroyed the namespace
+and cluster. A separate check used `kind get clusters` to confirm removal.
+Cleanup runs even after a failed test if Terraform initialization succeeded.
+
+The local backend stores state in `infra/`. Each hosted runner owns one state file
 from plan through destruction. The job must apply the saved plan and destroy
 the environment before the runner exits. A new job cannot recover that local
 state. Locally, keep the state until destruction succeeds and use one checkout
@@ -104,7 +109,25 @@ The middleware skips scrapes and emits JSON logs with status and duration in
 milliseconds. Requests to health and readiness endpoints are excluded below
 so regular probe traffic cannot mask user-facing failures.
 
-**Proposed dashboard and alerts.** Scope queries to the dev API Service.
+**Metric collection.** The ServiceMonitor in the monitoring namespace selects
+the dev Service by `app: app` and scrapes `/metrics` on port `http` every 15 seconds.
+Both pod targets returned `up = 1`. The dashboard queries use the Prometheus
+data source with UID `prometheus`. The healthy target count is `sum(up{namespace="dev",service="app"})`.
+The memory panel uses `process_resident_memory_bytes{namespace="dev",service="app"}`
+per pod. All five queries returned series during local testing.
+
+**Dashboard verification.** Grafana loaded the five panels from the
+`st2dce-api-dashboard` ConfigMap. A local sample showed two healthy targets,
+zero 5xx responses as a fraction of traffic, and a P95 estimate of 47.5 ms.
+This estimate interpolates within histogram buckets. The two memory series
+represent separate API pods.
+
+**Alert verification.** The simulated traffic triggered both rules.
+Prometheus returned `ALERTS` with `alertstate="firing"` and value 1 for
+`HighErrorRate` (critical) and `HighLatency` (warning) in dev. This verifies
+rule evaluation. External notification delivery was not tested.
+
+**Alert design.** Scope queries to the dev API Service.
 Apply rate before aggregation so pod restarts are handled independently.
 
 Requests per second by route
@@ -134,7 +157,7 @@ histogram_quantile(0.95,
 )
 ```
 
-**Proposed SLO.** Over a rolling seven days, at least 99% of completed
+**Service level objective (SLO).** Over a rolling seven days, at least 99% of completed
 requests to `/items` should return a non-5xx status. The error budget is
 1% of those requests. Use the following ratio with a target of 0.99.
 
@@ -151,3 +174,12 @@ No traffic means no measurement. A short preview cannot establish seven days
 of compliance. The synthetic routes exercise both alerts without counting
 toward the items SLO. Use the [LogQL examples](README.md#r6-observability)
 to identify affected pods and routes during the alert window.
+
+**Centralized logs and recovery.** Alloy collected JSON logs from both dev
+API pods and forwarded them to Loki. In Grafana Explore, the one-hour test
+window contained 68 HTTP 5xx entries and 107 requests over 1,000 ms.
+Replaying the two LogQL filters directly against Loki returned the same counts.
+These counts depend on the time range and the random behavior of the test routes.
+One slow request returned HTTP 200 after 1,981 ms, illustrating why latency
+needs a separate alert from server errors. Both rules later returned to
+Inactive with healthy evaluations. The preview uses ephemeral log storage.
