@@ -10,7 +10,7 @@
 | R4 | Kubernetes (Deployment, Service, ConfigMap, Secret, probes, resources, 2+ replicas, rolling update) | 3   | Yuhao finished in 13/12 |
 | R5 | [Infrastructure as Code](#r5-preview-environment) | 3 | Local and CI verified |
 | R6 | [Observability](#r6-observability) | 3 | Metrics, dashboard, both alerts and centralized logs verified |
-| R7 | Incident and postmortem (fault injection, timeline, 5 Whys, runbook, actions)                       | 3   |                         |
+| R7 | Incident and postmortem (fault injection, timeline, 5 Whys, runbook, actions)                       | 3   | [Exercise documented](docs/incident-timeline.md) |
 | R8 | Documentation (README rebuilds the project from scratch)                                            | 1   |                         |
 
 ## Team
@@ -22,6 +22,8 @@
 | _@_[yinghui-ren](https://github.com/yinghui-ren) | Application, incident and documentation |
 
 Individual contribution statements are submitted separately.
+
+R7 materials: [incident timeline](docs/incident-timeline.md), [postmortem](docs/postmortem.md), and [runbook](docs/runbook.md).
 
 ## R5 Preview environment
 
