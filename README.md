@@ -13,6 +13,10 @@
 | R7 | Incident and postmortem (fault injection, timeline, 5 Whys, runbook, actions)                       | 3   | [Exercise documented](docs/incident-timeline.md) |
 | R8 | Documentation (README rebuilds the project from scratch)                                            | 1   | [Guide documented](#rebuild-from-scratch); clean-clone check pending |
 
+## Demo video
+
+[Watch the project demo video (5–8 minutes)](https://drive.google.com/file/d/1v5N8sTCK5iQINfi5dWphwpzVDnQDG3Xa/view?usp=sharing) — covers the CI/CD pipeline run, Kubernetes deployment, Grafana dashboard, alert firing and Loki log query.
+
 ## Project overview
 
 This project is a small Express REST API backed by PostgreSQL. It exposes
