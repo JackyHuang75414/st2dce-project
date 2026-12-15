@@ -1,0 +1,121 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: st2dce-logs, namespace: monitoring}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: st2dce-log-reader, namespace: dev}
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: st2dce-log-reader, namespace: dev}
+subjects:
+  - {kind: ServiceAccount, name: st2dce-logs, namespace: monitoring}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: st2dce-log-reader}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: st2dce-alloy, namespace: monitoring}
+data:
+  config.alloy: |
+    discovery.kubernetes "api" {
+      role = "pod"
+      namespaces {
+        names = ["dev"]
+      }
+      selectors {
+        role  = "pod"
+        label = "app=app"
+      }
+    }
+    discovery.relabel "api" {
+      targets = discovery.kubernetes.api.targets
+      rule {
+        source_labels = ["__meta_kubernetes_namespace"]
+        target_label  = "namespace"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_pod_name"]
+        target_label  = "pod"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_pod_label_app"]
+        target_label  = "app"
+      }
+    }
+    loki.source.kubernetes "api" {
+      targets    = discovery.relabel.api.output
+      forward_to = [loki.write.local.receiver]
+    }
+    loki.write "local" {
+      endpoint {
+        url = "http://127.0.0.1:3100/loki/api/v1/push"
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: st2dce-logs, namespace: monitoring}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: st2dce-logs}
+  template:
+    metadata:
+      labels: {app: st2dce-logs}
+    spec:
+      serviceAccountName: st2dce-logs
+      containers:
+        - name: loki
+          image: grafana/loki:3.5.8
+          args: ["-config.file=/etc/loki/local-config.yaml"]
+          ports: [{name: http, containerPort: 3100}]
+          readinessProbe:
+            httpGet: {path: /ready, port: 3100}
+            periodSeconds: 5
+          volumeMounts:
+            - {name: data, mountPath: /tmp}
+        - name: alloy
+          image: grafana/alloy:v1.11.3
+          args: ["run", "--storage.path=/tmp/alloy", "/etc/alloy/config.alloy"]
+          volumeMounts:
+            - {name: config, mountPath: /etc/alloy, readOnly: true}
+      volumes:
+        - name: config
+          configMap: {name: st2dce-alloy}
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: st2dce-loki, namespace: monitoring}
+spec:
+  selector: {app: st2dce-logs}
+  ports: [{name: http, port: 3100, targetPort: 3100}]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: st2dce-loki-datasource
+  namespace: monitoring
+  labels:
+    grafana_datasource: "1"
+data:
+  st2dce-loki.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: Loki
+        uid: st2dce-loki
+        type: loki
+        access: proxy
+        url: http://st2dce-loki.monitoring.svc:3100
+        isDefault: false
+        editable: false
