@@ -1,0 +1,177 @@
+{
+    "refresh":  "15s",
+    "panels":  [
+                   {
+                       "id":  1,
+                       "fieldConfig":  {
+                                           "defaults":  {
+                                                            "min":  0,
+                                                            "unit":  "short"
+                                                        },
+                                           "overrides":  [
+
+                                                         ]
+                                       },
+                       "gridPos":  {
+                                       "y":  0,
+                                       "w":  8,
+                                       "h":  5,
+                                       "x":  0
+                                   },
+                       "targets":  [
+                                       {
+                                           "instant":  true,
+                                           "legendFormat":  "UP",
+                                           "expr":  "sum(up{namespace=\"dev\",service=\"app\"})",
+                                           "refId":  "A",
+                                           "range":  false
+                                       }
+                                   ],
+                       "datasource":  {
+                                          "type":  "prometheus",
+                                          "uid":  "prometheus"
+                                      },
+                       "type":  "stat",
+                       "title":  "Healthy targets / 2"
+                   },
+                   {
+                       "id":  2,
+                       "fieldConfig":  {
+                                           "defaults":  {
+                                                            "min":  0,
+                                                            "unit":  "percentunit"
+                                                        },
+                                           "overrides":  [
+
+                                                         ]
+                                       },
+                       "gridPos":  {
+                                       "y":  0,
+                                       "w":  8,
+                                       "h":  5,
+                                       "x":  8
+                                   },
+                       "targets":  [
+                                       {
+                                           "instant":  true,
+                                           "legendFormat":  "5xx",
+                                           "expr":  "(sum(rate(http_requests_total{namespace=\"dev\",service=\"app\",route!~\"/health|/ready\",status=~\"5..\"}[5m])) or vector(0)) / sum(rate(http_requests_total{namespace=\"dev\",service=\"app\",route!~\"/health|/ready\"}[5m]))",
+                                           "refId":  "A",
+                                           "range":  false
+                                       }
+                                   ],
+                       "datasource":  {
+                                          "type":  "prometheus",
+                                          "uid":  "prometheus"
+                                      },
+                       "type":  "stat",
+                       "title":  "HTTP 5xx - 5m"
+                   },
+                   {
+                       "id":  3,
+                       "fieldConfig":  {
+                                           "defaults":  {
+                                                            "min":  0,
+                                                            "unit":  "s"
+                                                        },
+                                           "overrides":  [
+
+                                                         ]
+                                       },
+                       "gridPos":  {
+                                       "y":  0,
+                                       "w":  8,
+                                       "h":  5,
+                                       "x":  16
+                                   },
+                       "targets":  [
+                                       {
+                                           "instant":  true,
+                                           "legendFormat":  "P95",
+                                           "expr":  "histogram_quantile(0.95,sum by (le)(rate(http_request_duration_seconds_bucket{namespace=\"dev\",service=\"app\",route!~\"/health|/ready\"}[5m])))",
+                                           "refId":  "A",
+                                           "range":  false
+                                       }
+                                   ],
+                       "datasource":  {
+                                          "type":  "prometheus",
+                                          "uid":  "prometheus"
+                                      },
+                       "type":  "stat",
+                       "title":  "P95 latency - 5m"
+                   },
+                   {
+                       "id":  4,
+                       "fieldConfig":  {
+                                           "defaults":  {
+                                                            "min":  0,
+                                                            "unit":  "reqps"
+                                                        },
+                                           "overrides":  [
+
+                                                         ]
+                                       },
+                       "gridPos":  {
+                                       "y":  5,
+                                       "w":  12,
+                                       "h":  9,
+                                       "x":  0
+                                   },
+                       "targets":  [
+                                       {
+                                           "instant":  false,
+                                           "legendFormat":  "{{route}}",
+                                           "expr":  "sum by (route)(rate(http_requests_total{namespace=\"dev\",service=\"app\",route!~\"/health|/ready\"}[5m]))",
+                                           "refId":  "A",
+                                           "range":  true
+                                       }
+                                   ],
+                       "datasource":  {
+                                          "type":  "prometheus",
+                                          "uid":  "prometheus"
+                                      },
+                       "type":  "timeseries",
+                       "title":  "Requests per second"
+                   },
+                   {
+                       "id":  5,
+                       "fieldConfig":  {
+                                           "defaults":  {
+                                                            "min":  0,
+                                                            "unit":  "bytes"
+                                                        },
+                                           "overrides":  [
+
+                                                         ]
+                                       },
+                       "gridPos":  {
+                                       "y":  5,
+                                       "w":  12,
+                                       "h":  9,
+                                       "x":  12
+                                   },
+                       "targets":  [
+                                       {
+                                           "instant":  false,
+                                           "legendFormat":  "{{pod}}",
+                                           "expr":  "process_resident_memory_bytes{namespace=\"dev\",service=\"app\"}",
+                                           "refId":  "A",
+                                           "range":  true
+                                       }
+                                   ],
+                       "datasource":  {
+                                          "type":  "prometheus",
+                                          "uid":  "prometheus"
+                                      },
+                       "type":  "timeseries",
+                       "title":  "Resident memory"
+                   }
+               ],
+    "uid":  "st2dce-api",
+    "time":  {
+                 "to":  "now",
+                 "from":  "now-15m"
+             },
+    "schemaVersion":  39,
+    "title":  "ST2DCE - API Overview"
+}
